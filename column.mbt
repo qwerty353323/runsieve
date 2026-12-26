@@ -55,3 +55,33 @@ pub fn[T : Eq] Column::slice(
   }
   Ok(out)
 }
+
+///|
+/// Concatenate locally numbered chunks. Validate all ends and total length
+/// before allocating output; coalesce equal runs across empty chunks as well.
+pub fn[T : Eq] Column::concat(
+  chunks : Array[Column[T]],
+) -> Result[Column[T], InputError] {
+  let mut total = 0
+  for chunk in chunks {
+    let width = extent(chunk)
+    if width < 0 {
+      return Err(BadValues)
+    }
+    if width > 2147483647 - total {
+      return Err(BadSlice)
+    }
+    total += width
+  }
+  let out : Column[T] = { ends: [], values: [], }
+  let mut base = 0
+  for chunk in chunks {
+    for i, end in chunk.ends {
+      out.append_until(base + end, chunk.values[i])
+    }
+    if !chunk.ends.is_empty() {
+      base += chunk.ends[chunk.ends.length() - 1]
+    }
+  }
+  Ok(out)
+}

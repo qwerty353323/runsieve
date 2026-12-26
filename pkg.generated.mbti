@@ -15,6 +15,7 @@ pub(all) struct Column[T] {
   ends : Array[Int32]
   values : Array[T?]
 }
+pub fn[T : Eq] Column::concat(Array[Self[T]]) -> Result[Self[T], InputError]
 pub fn[T : Eq] Column::filter(Self[T], Self[Bool], data_offset~ : Int32, mask_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[Self[T], InputError]
 pub fn[T : Eq] Column::from_rows(Array[T?]) -> Self[T]
 pub fn[T : Eq] Column::slice(Self[T], offset~ : Int32, length~ : Int32) -> Result[Self[T], InputError]
