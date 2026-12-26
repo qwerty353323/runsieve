@@ -2,6 +2,8 @@
 package "qwerty353323/runsieve"
 
 // Values
+pub fn prepare_bitmap(Bytes, validity~ : Bytes?, bit_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[SelectionPlan, InputError]
+
 pub fn prepare_rows(Array[Bool?], mask_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[SelectionPlan, InputError]
 
 pub fn prepare_runs(Column[Bool], mask_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[SelectionPlan, InputError]
@@ -33,9 +35,17 @@ pub(all) enum NullMode {
   EmitNull
 }
 
+#derive(Eq)
+pub(all) struct RowLink {
+  source_row : Int32
+  output_row : Int32
+  forced_null : Bool
+}
+
 type SelectionPlan
 pub fn[T : Eq] SelectionPlan::apply(Self, Column[T], data_offset~ : Int32) -> Result[Column[T], InputError]
 pub fn SelectionPlan::compose(Self, Self) -> Result[Self, InputError]
+pub fn SelectionPlan::index(Self) -> TraceIndex
 pub fn SelectionPlan::output_length(Self) -> Int32
 pub fn SelectionPlan::trace(Self, output_offset~ : Int32, length~ : Int32) -> Result[Array[SourceSpan], InputError]
 
@@ -46,6 +56,11 @@ pub(all) struct SourceSpan {
   length : Int32
   forced_null : Bool
 }
+
+type TraceIndex
+pub fn TraceIndex::output_for(Self, source_row~ : Int32) -> Result[RowLink?, InputError]
+pub fn TraceIndex::source_for(Self, output_row~ : Int32) -> Result[RowLink, InputError]
+pub fn TraceIndex::trace(Self, output_offset~ : Int32, length~ : Int32) -> Result[Array[SourceSpan], InputError]
 
 // Type aliases
 

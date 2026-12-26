@@ -73,4 +73,56 @@ python checks/test_package.py
 - [单列对照](checks/make_cases.py)：128 组数据和偏移窗口，每组两种空值规则，共 256 个用例。
 - [两轮与分批对照](checks/check_arrow.py)：32 组长度为 0 到 31 的样本，每组交叉两轮空值规则，生成 128 个用例。先用 PyArrow 独立过滤并重新编码，将第一轮和第二轮分别与错位分批收集、计划组合的结果比较；回查位置则另用逐行编号计算，不把它说成 PyArrow 的功能。
 
-测试包含空输入、全部舍弃、未知标记、原始空值和不同切分边界。用例数量不代表生产数据量或速度。通用压缩处理、文件读写或任意 Arrow 类型兼容不在此例范围内。
+测试包含空输入、全部舍弃、未知标记、原始空值和不同切分边界。两轮用例还会从 PyArrow 取真实布尔缓冲区，比较位图计划，并检查双向映射。用例数量不代表生产数据量或速度。
+
+## 9. 位图和双向行号查询
+
+[示例](example/packed/main.mbt)中，值位图是十六进制的 `75 f7`，有效位图是 `ff fe`，两者从同一位开始，每字节低位在先。只看第 5 位开始的 7 位，得到“真、真、假、未知、真、真、假”。未知位下方的值位即使为 1 也不代表真。
+
+```mbt
+let first = @runsieve.prepare_bitmap(
+  b"\x75\xf7",
+  validity=Some(b"\xff\xfe"),
+  bit_offset=5,
+  length=7,
+  mode=@runsieve.EmitNull,
+).unwrap()
+let review = @runsieve.prepare_bitmap(
+  b"\x17", validity=None, bit_offset=0, length=5, mode=@runsieve.Drop,
+).unwrap()
+let idx = first.compose(review).unwrap().index()
+```
+
+| 要查什么 | 调用 | 结果 |
+|---|---|---|
+| 源行 2 去哪了 | `idx.output_for(source_row=2)` | `Ok(None)`，被剔除 |
+| 源行 5 去哪了 | `idx.output_for(source_row=5)` | 输出行 3，未强制置空 |
+| 输出行 2 来自哪 | `idx.source_for(output_row=2)` | 源行 3，强制置空 |
+| 源行 7 呢 | `idx.output_for(source_row=7)` | `Err(BadSlice)`，在窗口外，不是被剔除 |
+| 只看几行 | `idx.trace(output_offset=1, length=2)` | 两个区间，输出编号仍是 1、2 |
+
+行号相对于选取的窗口。若具体列从 `data_offset=1` 开始，源行 3 对应底层数据列下标 4，不是 3，更不是位图的位号 8。`forced_null` 只描述筛选条件，不储存原值；只有知道结果为空且没有强制置空时，才能据此判断原值就为空。
+
+- `validity=None` 表示全部有效。位偏移或长度为负、两者相加超出 Int32，返回 `BadSlice`。提供的每个缓冲区都须覆盖前 `bit_offset + length` 位，短缺返回 `BadMask`。空窗口也检查起点；尾部填充位不会被选中。
+- 实现把“复制原值”和“强制置空”分为互斥的两组位，用相邻位的变化确定区间边界。设窗口涉及 B 个字节、T 次状态变化、S 个保留区间，准备成本 O(B + T)，计划占 O(S)。交替标记可使 S 接近行数。
+- 索引共享计划，仅为每个保留区间增加一个累计输出段尾，构建时间与额外空间为 O(S)。单行查询 O(log(S+1))；截取 K 个区间的页面为 O(log(S+1) + K)。只做一次顺序查询或区间很少时，直接调用原来的 `plan.trace`。
+
+## 10. Arrow IPC：从物理子列和位图接入
+
+需要 Python 3.10+、PyArrow（实测 27.0.0）、MoonBit 和 Node.js（实测 24）。从仓库根目录运行：
+
+```sh
+python checks/arrow_ipc.py
+```
+
+不带参数时，[脚本](checks/arrow_ipc.py)在内存创建并重读 16 份合成 IPC 流，分别尝试整批和偏移窗口、两种空值模式，共 64 次对照。每次都用 PyArrow 解码并过滤作为行级预期，另按相邻相等规则计算应有的段尾和段值。**行值相同不一定代表物理段完全一样**，例如相邻的空值可能被写为多个段。RunSieve 要求它们合并。
+
+已有合适的本地流时，换成自己的输入文件和一个尚不存在的输出路径：
+
+```sh
+python checks/arrow_ipc.py --input in.arrows --output out.arrows --mode EmitNull
+```
+
+- 输入是 Arrow **IPC stream**，不是 IPC file、Parquet 或 CSV。恰好两列，依次为 `signal: run_end_encoded<int16 或 int32, int32>`、`quality: bool`。只用可信的小型本地样例，最多 256 批、合计 100 万逻辑行。
+- Python 负责 IPC，向 Node 传物理段尾和段值及位图；[MoonBit 适配器](example/arrow/main.mbt)用和库调用者相同的接口完成筛选。普通转换路径不把输入值摊成逐行数组；对照测试才解码。进程间使用 JSON 和 Base64，有复制和批量缓冲开销，**不是零拷贝，也不是大文件流式引擎**。
+- 输出每个输入批次对应一个批次，只含 `signal: run_end_encoded<int32, int32>`，保留空批。段尾从每批的零点重新计算。不会把质量列、元数据或行号索引写入输出，已有路径不会覆盖。若要同时取回来源，请像第 9 节那样保留计划。

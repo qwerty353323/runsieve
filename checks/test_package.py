@@ -29,11 +29,12 @@ def field(key):
 def unpack(archive, lib):
     expected = {"README.md", "moon.mod", "GUIDE.md",
                 "checks/make_cases.py", "checks/check_arrow.py",
-                "checks/test_package.py"}
+                "checks/arrow_ipc.py", "checks/test_package.py"}
     if (ROOT / "LICENSE").is_file():
         expected.add("LICENSE")
     for directory in (ROOT, ROOT / "example", ROOT / "example/scale",
-                      ROOT / "example/review", ROOT / "stream"):
+                      ROOT / "example/review", ROOT / "example/packed",
+                      ROOT / "example/arrow", ROOT / "stream"):
         for pattern in ("*.mbt", "moon.pkg", "pkg.generated.mbti", "README.md"):
             for file in directory.glob(pattern):
                 if file.name == "arrow_wbtest.mbt":
@@ -72,32 +73,35 @@ def main():
         (app / "moon.mod").write_text(
             'name = "sample/consumer"\nversion = "0.0.1"\n'
             f'import {{\n  "{name}@{version}",\n}}\n', encoding="utf8")
-        # Copy only caller code, never the library implementation into the caller.
-        for path in ("main.mbt", "moon.pkg"):
-            (app / path).write_bytes((lib / "example/scale" / path).read_bytes())
-        output = run("moon", "run", "app", "--target", "js", "--release",
-                     "--deny-warn", cwd=workspace)
-        expected = [
-            "Drop: input=100000000, kept=80000000, temperature_runs=2, label_runs=3",
-            "EmitNull: input=100000000, kept=90000000, temperature_runs=3, label_runs=5",
-        ]
-        if output.splitlines() != expected:
-            raise ValueError(f"Unexpected consumer output: {output!r}")
-        print(f"OK: {count} archived files; external consumer of {name}@{version}")
-        print(output)
-        # Exercise the review pipeline as an external caller too. No test
-        # helper or private API is imported into the sample application.
-        for path in ("main.mbt", "moon.pkg"):
-            (app / path).write_bytes((lib / "example/review" / path).read_bytes())
-        review = run("moon", "run", "app", "--target", "js", "--release",
-                     "--deny-warn", cwd=workspace)
-        if review.splitlines() != [
-            "output=1 source=1: missing reading",
-            "output=2 source=3: unknown flag",
-            "review OK: first=5 final=4 runs=3",
-        ]:
-            raise ValueError(f"Unexpected review output: {review!r}")
-        print(review)
+        examples = {
+            "scale": [
+                "Drop: input=100000000, kept=80000000, temperature_runs=2, label_runs=3",
+                "EmitNull: input=100000000, kept=90000000, temperature_runs=3, label_runs=5",
+            ],
+            "review": [
+                "output=1 source=1: missing reading",
+                "output=2 source=3: unknown flag",
+                "review OK: first=5 final=4 runs=3",
+            ],
+            "packed": [
+                "bitmap: 7 source rows -> 5 outputs -> 4 after review",
+                "output=1 <- source=1: missing reading",
+                "output=2 <- source=3: unknown flag",
+                "source=2 -> dropped; source=5 -> output=3",
+            ],
+        }
+        # One independent caller per example. Use only the public API.
+        for folder, expected in examples.items():
+            dest = app / folder
+            dest.mkdir()
+            for path in ("main.mbt", "moon.pkg"):
+                (dest / path).write_bytes((lib / "example" / folder / path).read_bytes())
+            output = run("moon", "run", f"app/{folder}", "--target", "js",
+                         "--release", "--deny-warn", cwd=workspace)
+            if output.splitlines() != expected:
+                raise ValueError(f"Unexpected {folder} output: {output!r}")
+            print(output)
+        print(f"OK: {count} archived files; {len(examples)} callers of {name}@{version}")
 
 
 if __name__ == "__main__":

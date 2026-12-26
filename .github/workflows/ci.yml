@@ -67,6 +67,7 @@ jobs:
             moon run example --target "$backend" --release --deny-warn
             moon run example/scale --target "$backend" --release --deny-warn
             moon run example/review --target "$backend" --release --deny-warn
+            moon run example/packed --target "$backend" --release --deny-warn
           done
       - name: Verify packaged files and use public APIs in a separate module
         run: python3 -I -B checks/test_package.py

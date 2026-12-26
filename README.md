@@ -2,7 +2,9 @@
 
 同一个时间段的温度、转速、电流，共用一份有效性标记。RunSieve 是一个 MoonBit 实验库：不必先把重复的值摊成逐行数组，可以在压缩段上筛选，也可以先根据条件生成一份筛选计划，再用于多列。
 
-[从六个样本到一亿个逻辑位置](GUIDE.md) · [分块输入与内存边界](stream/README.md) · [MIT 许可证](LICENSE)
+[Mooncakes 0.0.1](https://mooncakes.io/docs/qwerty353323/runsieve@0.0.1) · [对应源码](https://github.com/qwerty353323/runsieve/tree/43cc51c2d07d232a4175b86f9dcb18b914a3f683) · [从六个样本到一亿个逻辑位置](GUIDE.md) · [分块输入](stream/README.md) · [MIT](LICENSE)
+
+**选择版本**：段筛选、计划复用与组合、来源区间和分批输入，使用已发布的 `qwerty353323/runsieve@0.0.1` 即可。要直接读取布尔位图、按行号双向查询或试用 Arrow IPC 示例，请使用本仓库源码（0.0.2 开发版）。
 
 ## 跑起来
 
@@ -24,6 +26,49 @@ moon run example --target js
 
 实际返回的温度列在 Drop 模式下为 `ends=[3,4], values=[21,23]`，不是四行数组。
 
+## 把已发布的 0.0.1 接进自己的项目
+
+在一个新建的 MoonBit 模块中执行 `moon add qwerty353323/runsieve@0.0.1`。下面是最小可运行示例：把中间的 98 剔除，检查两端的 21 是否合成一个段。
+
+<details>
+<summary>展开查看可运行的 moon.pkg 和 main.mbt</summary>
+
+示例使用一个空的可执行包。在自己的项目里只需把依赖加入现有的 import，不要覆盖原文件。
+
+`moon.pkg`：
+
+```mbt
+import {
+  "qwerty353323/runsieve",
+}
+
+pkgtype(kind: "executable")
+```
+
+`main.mbt`：
+
+```mbt
+///|
+fn main {
+  let c = @runsieve.Column::from_rows([Some(21), Some(98), Some(21)])
+  let keep = @runsieve.Column::from_rows([Some(true), Some(false), Some(true)])
+  let out = @runsieve.select_runs(
+    c,
+    keep,
+    data_offset=0,
+    mask_offset=0,
+    length=3,
+    mode=@runsieve.Drop,
+  ).unwrap()
+  guard out.ends == [2] && out.values == [Some(21)] else { abort("wrong run") }
+  println("rows=\{out.ends[0]}, runs=\{out.values.length()}")
+}
+```
+
+在这个包里运行 `moon run . --target js --deny-warn`，应输出 `rows=2, runs=1`。例子用小数组构造输入；如果已有段尾和段值，可以直接构造 `Column`。
+
+</details>
+
 ## 两个空值合成了一段，怎样知道各自的来历？
 
 运行 `moon run example/review --target js`。在[这个独立样例](example/review/main.mbt)中，第二次采样本来就缺读数，第四次采样有值但标记缺失。两轮筛选后它们相邻，输出只存了一个空值段。用组合计划回查，仍然能分清原因：
@@ -36,11 +81,26 @@ review OK: first=5 final=4 runs=3
 
 下标从 0 开始。示例还将同一批数据和标记按不同边界送入，故意触发超限、重试、增量取出和末尾补齐，并断言拼接后与完整输入逐段一致。
 
+## 从布尔位图定位被删掉的原始行
+
+采集端常把 8 个质量标记存进一个字节，并另外标记哪些值未知。运行 `moon run example/packed --target js`，看[七条样本](example/packed/main.mbt)从第 5 位开始取值，跨过字节边界，再接受第二次筛选。无需先展开为布尔数组：
+
+```text
+bitmap: 7 source rows -> 5 outputs -> 4 after review
+output=1 <- source=1: missing reading
+output=2 <- source=3: unknown flag
+source=2 -> dropped; source=5 -> output=3
+```
+
+`plan.index()` 只按保留区间建索引。正查：原窗口第 2 行被删，第 5 行留在结果第 3 行；反查：相邻两个空值的来源和原因不同。以上均从 0 编号。只看一段结果时可直接用 `plan.trace`，不必付建索引的代价。
+
+有 PyArrow 的读者可运行 `python checks/arrow_ipc.py`。它读入带有段尾编码列和布尔列的 IPC 流，交给 MoonBit 筛选，再写回 IPC 并独立校验。[接入要求与边界](GUIDE.md#9-位图和双向行号查询)。
+
 ## 接口与取舍
 
 - 单列直接筛选可比较的类型（例如字符串、布尔值）：`data.filter(mask, data_offset=0, mask_offset=0, length=n, mode=Drop)`，输出保留原类型，不生成筛选计划。比较遵循元素类型的 Eq 语义。
 - 一次筛选整数列：`select_runs`。输入数据与条件都是段尾编码的列，分别指定起点、相同窗口长度和空值模式。一次扫描计算结果，不另建计划。
-- 同一条件反复使用：压缩条件传给 `prepare_runs`；逐行的 `Array[Bool?]` 直接传给 `prepare_rows`，不必先生成中间压缩列。两种方式生成不依赖原数组的 `SelectionPlan`。
+- 同一条件反复使用：压缩条件传给 `prepare_runs`；逐行的 `Array[Bool?]` 直接传给 `prepare_rows`，不必先生成中间压缩列。位图交给 `prepare_bitmap`，无需中间行数组。三种方式都生成不依赖原数组的 `SelectionPlan`。
 - `plan.apply(data, data_offset=…)` 接受支持相等比较的值类型，每列可以有不同的起点，返回新列。对齐按窗口中的相对行号进行，不是按时间戳自动连接。`plan.output_length()` 是保留的逻辑行数，不是输出段数。计划构造与应用返回 Result。还可以用 `p.compose(q)` 合并连续筛选，用 `plan.trace(...)` 回查指定区间的来源。
 - 列的 `ends` 是从 0 起、不含终点的累计段尾，严格递增且为正，须与 `values` 等长。空列用两个空数组。起点允许在末尾，此时窗口必须为空。段尾、窗口与行数上限是 2,147,483,647。
 - 条件为真保留原数据，包括空值；假则跳过；未知时 Drop 略过该行，EmitNull 保留一行但强制置空。相邻相等输出合并。无效数据、条件、切片分别返回 BadValues、BadMask、BadSlice。即使全部剔除，也检查整列结构和整个窗口。
@@ -51,4 +111,4 @@ review OK: first=5 final=4 runs=3
 
 基础用例、短窗口逐行对照、非法范围、极长单段、跨列复用与输入隔离见测试文件。安装 PyArrow 后，还可以运行 `python checks/check_arrow.py`。它在临时目录运行原有单列对照和两轮筛选对照，覆盖分批输入、输出归并、组合计划及源位置，不会向当前仓库写入测试数据。使用 `--target all` 需要本机同时具备 JS 和 Wasm-GC 运行环境。测试范围见[验证说明](GUIDE.md)。
 
-参考 [Arrow REE 布局](https://arrow.apache.org/docs/format/Columnar.html#run-end-encoded-layout) 与 [PyArrow 过滤语义](https://arrow.apache.org/docs/python/generated/pyarrow.compute.filter.html)。这里只对照行为，不是 Arrow 文件解析器、二进制兼容层或零拷贝接口。这里提供 GitHub 源码，示例不依赖 Mooncakes 上的发布版本。
+参考 [Arrow REE 布局](https://arrow.apache.org/docs/format/Columnar.html#run-end-encoded-layout) 与 [PyArrow 过滤语义](https://arrow.apache.org/docs/python/generated/pyarrow.compute.filter.html)。核心库不依赖 Python；可选示例由 PyArrow 负责 IPC 读写，不能当作通用 Arrow 解析器或零拷贝接口。

@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "qwerty353323/runsieve/example/arrow"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn select_bits(String, Bytes, Bytes) -> String
+
+// Errors
+
+// Types and methods
+#derive(@json.FromJson)
+type Request
+
+// Type aliases
+
+// Traits

@@ -48,6 +48,21 @@ def filter_rows(data, flags, policy):
                      null_selection_behavior=policy)
 
 
+def blob(buf):
+    if buf is None:
+        return 'b""'
+    return 'b"' + ''.join(f'\\x{v:02x}' for v in bytes(buf)) + '"'
+
+
+def packed_literal(flags, offset):
+    # Deliberately keep guard bits at both ends, including nulls. Supply
+    # Arrow's physical value and validity buffers, not row-wise booleans.
+    column = pa.array([True] * offset + flags + [None, True], type=pa.bool_())
+    validity, values = column.buffers()
+    present = "None" if validity is None else f"Some({blob(validity)})"
+    return f"{blob(values)}, validity={present}, bit_offset={offset}"
+
+
 def generate(seed=SEED):
     rng = Random(seed)
     for i in range(32):
@@ -78,6 +93,7 @@ test "oracle {i} {m} then {k}" {{
   let c : @runsieve.Column[Int32] = @runsieve.Column::from_rows({literals(data)})
   let mask : @runsieve.Column[Bool] = @runsieve.Column::from_rows({literals(flags)})
   let p = @runsieve.prepare_runs(mask,mask_offset=0,length={n},mode=@runsieve.{m}).unwrap()
+  let packed = @runsieve.prepare_bitmap({packed_literal(flags, i % 8)},length={n},mode=@runsieve.{m}).unwrap()
   let q = @runsieve.prepare_rows({literals(second)},mask_offset=0,length={len(a)},mode=@runsieve.{k}).unwrap()
   let f = @stream.ChunkedFilter::new(@runsieve.{m})
   {head}
@@ -91,8 +107,28 @@ test "oracle {i} {m} then {k}" {{
   let out = both.apply(c,data_offset=0).unwrap()
   assert_true(out.ends == {be} && out.values == {literals(bv)})
   let expected : Array[(Int32,Bool)] = [{origin_text}]
+  let idx = both.index()
+  // Check both directions even when the output values happen to be equal.
+  let mut next = 0
+  for i in 0..<{n} {{
+    if next < expected.length() && expected[next].0 == i {{
+      let link = idx.source_for(output_row=next).unwrap()
+      assert_true(link.source_row == i && link.output_row == next)
+      assert_true(link.forced_null == expected[next].1)
+      assert_true(idx.output_for(source_row=i).unwrap() == Some(link))
+      next += 1
+    }} else {{
+      assert_true(idx.output_for(source_row=i).unwrap() == None)
+    }}
+  }}
+  assert_true(next == expected.length())
+  let from_bits = packed.compose(q).unwrap()
+  let spans = both.trace(output_offset=0,length={len(b)}).unwrap()
+  assert_true(from_bits.trace(output_offset=0,length={len(b)}).unwrap() == spans)
+  let got = from_bits.apply(c,data_offset=0).unwrap()
+  assert_true(got.ends == out.ends && got.values == out.values)
   let mut pos = 0
-  for span in both.trace(output_offset=0,length={len(b)}).unwrap() {{
+  for span in spans {{
     assert_true(span.output_start == pos)
     for j in 0..<span.length {{
       assert_true(expected[pos] == (span.source_start+j,span.forced_null))
