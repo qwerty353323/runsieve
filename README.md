@@ -49,6 +49,6 @@ review OK: first=5 final=4 runs=3
 
 ## 验证范围
 
-基础用例、短窗口逐行对照、非法范围、极长单段、跨列复用与输入隔离见测试文件。另可在装有 PyArrow 的**干净副本**运行 `python checks/make_cases.py`，再执行 JS 测试；它会额外生成 256 个对照原有 `select_runs` 的用例，不覆盖已有文件。新接口与旧接口的覆盖范围不要混算。
+基础用例、短窗口逐行对照、非法范围、极长单段、跨列复用与输入隔离见测试文件。安装 PyArrow 后，还可以运行 `python checks/check_arrow.py`。它在临时目录运行原有单列对照和两轮筛选对照，覆盖分批输入、输出归并、组合计划及源位置，不会向当前仓库写入测试数据。使用 `--target all` 需要本机同时具备 JS 和 Wasm-GC 运行环境。测试范围见[验证说明](GUIDE.md)。
 
 参考 [Arrow REE 布局](https://arrow.apache.org/docs/format/Columnar.html#run-end-encoded-layout) 与 [PyArrow 过滤语义](https://arrow.apache.org/docs/python/generated/pyarrow.compute.filter.html)。这里只对照行为，不是 Arrow 文件解析器、二进制兼容层或零拷贝接口。这里提供 GitHub 源码，示例不依赖 Mooncakes 上的发布版本。

@@ -28,7 +28,8 @@ def field(key):
 
 def unpack(archive, lib):
     expected = {"README.md", "moon.mod", "GUIDE.md",
-                "checks/make_cases.py", "checks/test_package.py"}
+                "checks/make_cases.py", "checks/check_arrow.py",
+                "checks/test_package.py"}
     if (ROOT / "LICENSE").is_file():
         expected.add("LICENSE")
     for directory in (ROOT, ROOT / "example", ROOT / "example/scale",

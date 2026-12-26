@@ -66,4 +66,11 @@ python checks/test_package.py
 
 最后一步需要 Python 3.10+。脚本重新打包，在全新的临时工作区解开本地归档，仅把示例调用方放入另一个模块，再用其公开接口运行。不会登录、发布或从 Mooncakes 安装本库。直接运行 Wasm-GC 测试需要相容的本机运行器；只生成文件不能算运行成功。
 
-[可选 PyArrow 对照](checks/make_cases.py)请在另一份干净副本中运行，不要把生成的测试文件打入发布包。它只验证整数单列筛选，不涵盖其余接口。通用压缩处理、文件读写或任意 Arrow 类型兼容不在此例范围内。
+## 8. 用 PyArrow 作外部对照（可选）
+
+安装 PyArrow 后运行 `python checks/check_arrow.py`，只用 JS。若还具备可直接运行 Wasm-GC 的 MoonBit 工具链，使用 `python checks/check_arrow.py --target all`。生成文件全部放在一次性目录；默认 CI 和库本身不需要 PyArrow。
+
+- [单列对照](checks/make_cases.py)：128 组数据和偏移窗口，每组两种空值规则，共 256 个用例。
+- [两轮与分批对照](checks/check_arrow.py)：32 组长度为 0 到 31 的样本，每组交叉两轮空值规则，生成 128 个用例。先用 PyArrow 独立过滤并重新编码，将第一轮和第二轮分别与错位分批收集、计划组合的结果比较；回查位置则另用逐行编号计算，不把它说成 PyArrow 的功能。
+
+测试包含空输入、全部舍弃、未知标记、原始空值和不同切分边界。用例数量不代表生产数据量或速度。通用压缩处理、文件读写或任意 Arrow 类型兼容不在此例范围内。
