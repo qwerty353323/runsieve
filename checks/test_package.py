@@ -31,7 +31,8 @@ def unpack(archive, lib):
                 "checks/make_cases.py", "checks/test_package.py"}
     if (ROOT / "LICENSE").is_file():
         expected.add("LICENSE")
-    for directory in (ROOT, ROOT / "example", ROOT / "example/scale", ROOT / "stream"):
+    for directory in (ROOT, ROOT / "example", ROOT / "example/scale",
+                      ROOT / "example/review", ROOT / "stream"):
         for pattern in ("*.mbt", "moon.pkg", "pkg.generated.mbti", "README.md"):
             for file in directory.glob(pattern):
                 if file.name == "arrow_wbtest.mbt":
@@ -83,6 +84,19 @@ def main():
             raise ValueError(f"Unexpected consumer output: {output!r}")
         print(f"OK: {count} archived files; external consumer of {name}@{version}")
         print(output)
+        # Exercise the review pipeline as an external caller too. No test
+        # helper or private API is imported into the sample application.
+        for path in ("main.mbt", "moon.pkg"):
+            (app / path).write_bytes((lib / "example/review" / path).read_bytes())
+        review = run("moon", "run", "app", "--target", "js", "--release",
+                     "--deny-warn", cwd=workspace)
+        if review.splitlines() != [
+            "output=1 source=1: missing reading",
+            "output=2 source=3: unknown flag",
+            "review OK: first=5 final=4 runs=3",
+        ]:
+            raise ValueError(f"Unexpected review output: {review!r}")
+        print(review)
 
 
 if __name__ == "__main__":

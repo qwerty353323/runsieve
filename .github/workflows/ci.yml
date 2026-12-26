@@ -61,11 +61,12 @@ jobs:
             moon build --target "$backend" --release --deny-warn
             moon test --target "$backend" --deny-warn
           done
-      - name: Run small and compressed examples
+      - name: Run small, compressed and provenance examples
         run: |
           for backend in js wasm-gc; do
             moon run example --target "$backend" --release --deny-warn
             moon run example/scale --target "$backend" --release --deny-warn
+            moon run example/review --target "$backend" --release --deny-warn
           done
       - name: Verify packaged files and use public APIs in a separate module
         run: python3 -I -B checks/test_package.py

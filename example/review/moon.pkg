@@ -1,0 +1,6 @@
+import {
+  "qwerty353323/runsieve",
+  "qwerty353323/runsieve/stream",
+}
+
+pkgtype(kind: "executable")

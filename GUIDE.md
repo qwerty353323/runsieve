@@ -49,9 +49,14 @@ moon run example/scale --target js --release
 
 两个相邻的空值合并成一个输出段后，怎么知道哪个读数本来就缺失，哪个是质量标记未知？调用 `plan.trace(output_offset=1, length=3)` 获取一段输出对应的原始区间。每个 `SourceSpan` 给出输出起点、源窗口起点、长度和 `forced_null`。为真表示条件要求置空，为假表示读取原值（原值也可能为空）。偏移从 0 开始，源位置相对计划的原始窗口，查具体列时再加那一列的 `data_offset`。按区间扫描，不为每行分配映射；范围不合法返回 `BadSlice`。参见[来源回查例子](trace_test.mbt)。
 
-## 6. 独立复现
+## 6. 把分批接入和来源回查串起来
+
+[完整程序](example/review/main.mbt)对比两条路线。第一条将质检和复核条件合成一份计划；第二条在两行积压上限下，先将原数据分为 2、3、1 行，条件分为 3、3 行，取走已匹配的前缀，补齐剩余记录，拼接后再做复核。两条路线都必须得到段尾 `[1, 3, 4]` 和值 `[21, 空, 21]`。末尾的 `review OK` 只有在断言全部通过后才出现。
+
+## 7. 独立复现
 
 ```sh
+moon run example/review --target js --release
 moon fmt --check
 moon check --target js --deny-warn
 moon test --target js --deny-warn
