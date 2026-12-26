@@ -97,13 +97,7 @@ pub fn[T : Eq] Column::filter(
     if flag == Some(true) || (flag == None && mode == EmitNull) {
       let value = if flag == None { None } else { self.values[i] }
       kept += width
-      let k = out.ends.length()
-      if k > 0 && out.values[k - 1] == value {
-        out.ends[k - 1] = kept
-      } else {
-        out.ends.push(kept)
-        out.values.push(value)
-      }
+      out.append_until(kept, value)
     }
     done += width
   }
@@ -247,13 +241,7 @@ pub fn[T : Eq] SelectionPlan::apply(
       let stop = if fill { end } else { data.ends[i].min(end) }
       let value = if fill { None } else { data.values[i] }
       kept += stop - p
-      let k = out.ends.length()
-      if k > 0 && out.values[k - 1] == value {
-        out.ends[k - 1] = kept
-      } else {
-        out.ends.push(kept)
-        out.values.push(value)
-      }
+      out.append_until(kept, value)
       p = stop
     }
   }
