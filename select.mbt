@@ -46,7 +46,22 @@ pub fn select_runs(
   length~ : Int32,
   mode~ : NullMode,
 ) -> Result[Column[Int32], InputError] {
-  let n = extent(data)
+  data.filter(mask, data_offset~, mask_offset~, length~, mode~)
+}
+
+///|
+/// Filter a window of any equality-comparable column by scanning both run
+/// streams directly. Adjacent equal outputs coalesce even across removed rows.
+/// As in select_runs, both entire inputs are checked before slicing.
+pub fn[T : Eq] Column::filter(
+  self : Column[T],
+  mask : Column[Bool],
+  data_offset~ : Int32,
+  mask_offset~ : Int32,
+  length~ : Int32,
+  mode~ : NullMode,
+) -> Result[Column[T], InputError] {
+  let n = extent(self)
   let m = extent(mask)
   if n < 0 {
     return Err(BadValues)
@@ -63,7 +78,7 @@ pub fn select_runs(
     length > m - mask_offset {
     return Err(BadSlice)
   }
-  let out : Column[Int32] = { ends: [], values: [], }
+  let out : Column[T] = { ends: [], values: [], }
   let mut i = 0
   let mut j = 0
   let mut done = 0
@@ -71,16 +86,16 @@ pub fn select_runs(
   while done < length {
     let a = data_offset + done
     let b = mask_offset + done
-    while data.ends[i] <= a {
+    while self.ends[i] <= a {
       i += 1
     }
     while mask.ends[j] <= b {
       j += 1
     }
-    let width = (data.ends[i] - a).min(mask.ends[j] - b).min(length - done)
+    let width = (self.ends[i] - a).min(mask.ends[j] - b).min(length - done)
     let flag = mask.values[j]
     if flag == Some(true) || (flag == None && mode == EmitNull) {
-      let value = if flag == None { None } else { data.values[i] }
+      let value = if flag == None { None } else { self.values[i] }
       kept += width
       let k = out.ends.length()
       if k > 0 && out.values[k - 1] == value {

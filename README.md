@@ -26,6 +26,7 @@ moon run example --target js
 
 ## 接口与取舍
 
+- 单列直接筛选可比较的类型（例如字符串、布尔值）：`data.filter(mask, data_offset=0, mask_offset=0, length=n, mode=Drop)`，输出保留原类型，不生成筛选计划。比较遵循元素类型的 Eq 语义。
 - 一次筛选整数列：`select_runs`。输入数据与条件都是段尾编码的列，分别指定起点、相同窗口长度和空值模式。一次扫描计算结果，不另建计划。
 - 同一条件反复使用：压缩条件传给 `prepare_runs`；逐行的 `Array[Bool?]` 直接传给 `prepare_rows`，不必先生成中间压缩列。两种方式生成不依赖原数组的 `SelectionPlan`。
 - `plan.apply(data, data_offset=…)` 接受支持相等比较的值类型，每列可以有不同的起点，返回新列。对齐按窗口中的相对行号进行，不是按时间戳自动连接。`plan.output_length()` 是保留的逻辑行数，不是输出段数。所有入口均返回 Result（长度查询除外）。
