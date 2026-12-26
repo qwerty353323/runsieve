@@ -94,8 +94,9 @@ struct ChunkedFilter {
   mut data_total : Int64
   mut mask_total : Int64
   mut kept : Int32
-  out_ends : Array[Int32]
-  out_vals : Array[Int32?]
+  mut drained : Int32
+  mut out_ends : Array[Int32]
+  mut out_vals : Array[Int32?]
 }
 
 ///|
@@ -129,6 +130,7 @@ fn new_filter(mode : @runsieve.NullMode, max_pending : Int64) -> ChunkedFilter {
     data_total: 0L,
     mask_total: 0L,
     kept: 0,
+    drained: 0,
     out_ends: [],
     out_vals: [],
   }
@@ -137,11 +139,12 @@ fn new_filter(mode : @runsieve.NullMode, max_pending : Int64) -> ChunkedFilter {
 ///|
 fn ChunkedFilter::emit(self : ChunkedFilter, v : Int32?, width : Int32) -> Unit {
   self.kept += width
+  let batch_end = self.kept - self.drained
   let count = self.out_ends.length()
   if count > 0 && self.out_vals[count - 1] == v {
-    self.out_ends[count - 1] = self.kept
+    self.out_ends[count - 1] = batch_end
   } else {
-    self.out_ends.push(self.kept)
+    self.out_ends.push(batch_end)
     self.out_vals.push(v)
   }
 }
@@ -235,13 +238,13 @@ pub fn ChunkedFilter::push_mask(
 }
 
 ///|
-/// Retained logical row count for the already matched prefix.
+/// Lifetime retained row count for the matched prefix, including drained batches.
 pub fn ChunkedFilter::output_length(self : ChunkedFilter) -> Int32 {
   self.kept
 }
 
 ///|
-/// Return a detached snapshot at equal data and condition lengths.
+/// Return a detached snapshot of undrained output at equal input lengths.
 /// A length mismatch is recoverable: supply the missing rows, then retry.
 pub fn ChunkedFilter::finish(
   self : ChunkedFilter,

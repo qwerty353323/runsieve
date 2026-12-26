@@ -24,6 +24,7 @@ pub enum ChunkError {
 
 type ChunkedFilter
 pub fn ChunkedFilter::bounded(@runsieve.NullMode, max_pending~ : Int32) -> Result[Self, ChunkError]
+pub fn ChunkedFilter::drain(Self) -> @runsieve.Column[Int32]
 pub fn ChunkedFilter::finish(Self) -> Result[@runsieve.Column[Int32], ChunkError]
 pub fn ChunkedFilter::new(@runsieve.NullMode) -> Self
 pub fn ChunkedFilter::output_length(Self) -> Int32
