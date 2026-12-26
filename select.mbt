@@ -1,0 +1,246 @@
+///|
+#derive(Eq)
+pub(all) enum NullMode {
+  Drop
+  EmitNull
+}
+
+///|
+#derive(Eq)
+pub enum InputError {
+  BadValues
+  BadMask
+  BadSlice
+}
+
+///|
+/// Each exclusive end is measured from the original column's row zero.
+pub(all) struct Column[T] {
+  ends : Array[Int32]
+  values : Array[T?]
+}
+
+///|
+fn[T] extent(c : Column[T]) -> Int32 {
+  if c.ends.length() != c.values.length() {
+    return -1
+  }
+  let mut last = 0
+  for end in c.ends {
+    if end <= last {
+      return -1
+    }
+    last = end
+  }
+  last
+}
+
+///|
+/// Filter equal-length slices without decoding either input to rows.
+/// Null data selected by true is preserved in both modes.
+pub fn select_runs(
+  data : Column[Int32],
+  mask : Column[Bool],
+  data_offset~ : Int32,
+  mask_offset~ : Int32,
+  length~ : Int32,
+  mode~ : NullMode,
+) -> Result[Column[Int32], InputError] {
+  let n = extent(data)
+  let m = extent(mask)
+  if n < 0 {
+    return Err(BadValues)
+  }
+  if m < 0 {
+    return Err(BadMask)
+  }
+  if length < 0 ||
+    data_offset < 0 ||
+    mask_offset < 0 ||
+    data_offset > n ||
+    mask_offset > m ||
+    length > n - data_offset ||
+    length > m - mask_offset {
+    return Err(BadSlice)
+  }
+  let out : Column[Int32] = { ends: [], values: [], }
+  let mut i = 0
+  let mut j = 0
+  let mut done = 0
+  let mut kept = 0
+  while done < length {
+    let a = data_offset + done
+    let b = mask_offset + done
+    while data.ends[i] <= a {
+      i += 1
+    }
+    while mask.ends[j] <= b {
+      j += 1
+    }
+    let width = (data.ends[i] - a).min(mask.ends[j] - b).min(length - done)
+    let flag = mask.values[j]
+    if flag == Some(true) || (flag == None && mode == EmitNull) {
+      let value = if flag == None { None } else { data.values[i] }
+      kept += width
+      let k = out.ends.length()
+      if k > 0 && out.values[k - 1] == value {
+        out.ends[k - 1] = kept
+      } else {
+        out.ends.push(kept)
+        out.values.push(value)
+      }
+    }
+    done += width
+  }
+  Ok(out)
+}
+
+///|
+/// A reusable selection over one logical window. Offsets in the plan are
+/// relative to that window, not to the array that supplied the mask.
+/// Each span stores [start, end) and whether to emit null instead of reading.
+struct SelectionPlan {
+  length : Int32
+  selected : Int32
+  spans : Array[(Int32, Int32, Bool)]
+}
+
+///|
+fn keep_span(
+  spans : Array[(Int32, Int32, Bool)],
+  start : Int32,
+  stop : Int32,
+  flag : Bool?,
+  mode : NullMode,
+) -> Int32 {
+  if flag == Some(false) || (flag == None && mode == Drop) {
+    return 0
+  }
+  let fill = flag == None
+  let k = spans.length()
+  if k > 0 {
+    let (lo, hi, previous) = spans[k - 1]
+    if hi == start && previous == fill {
+      spans[k - 1] = (lo, stop, fill)
+      return stop - start
+    }
+  }
+  spans.push((start, stop, fill))
+  stop - start
+}
+
+///|
+/// Compile a nullable, run-end encoded mask once. The plan owns its spans
+/// and does not retain references to either input array.
+pub fn prepare_runs(
+  mask : Column[Bool],
+  mask_offset~ : Int32,
+  length~ : Int32,
+  mode~ : NullMode,
+) -> Result[SelectionPlan, InputError] {
+  let n = extent(mask)
+  if n < 0 {
+    return Err(BadMask)
+  }
+  if mask_offset < 0 ||
+    length < 0 ||
+    mask_offset > n ||
+    length > n - mask_offset {
+    return Err(BadSlice)
+  }
+  let spans = []
+  let mut done = 0
+  let mut selected = 0
+  for i, end in mask.ends {
+    if done == length {
+      break
+    }
+    if end > mask_offset {
+      let stop = (end - mask_offset).min(length)
+      selected += keep_span(spans, done, stop, mask.values[i], mode)
+      done = stop
+    }
+  }
+  Ok({ length, selected, spans, })
+}
+
+///|
+/// Compile a row-wise mask directly, without building a temporary Column.
+/// Only the requested window is scanned.
+pub fn prepare_rows(
+  mask : Array[Bool?],
+  mask_offset~ : Int32,
+  length~ : Int32,
+  mode~ : NullMode,
+) -> Result[SelectionPlan, InputError] {
+  let n = mask.length()
+  if mask_offset < 0 ||
+    length < 0 ||
+    mask_offset > n ||
+    length > n - mask_offset {
+    return Err(BadSlice)
+  }
+  let spans = []
+  let mut selected = 0
+  let mut i = 0
+  while i < length {
+    let flag = mask[mask_offset + i]
+    let mut j = i + 1
+    while j < length && mask[mask_offset + j] == flag {
+      j += 1
+    }
+    selected += keep_span(spans, i, j, flag, mode)
+    i = j
+  }
+  Ok({ length, selected, spans, })
+}
+
+///|
+/// Number of logical rows returned by a successful application.
+pub fn SelectionPlan::output_length(self : SelectionPlan) -> Int32 {
+  self.selected
+}
+
+///|
+/// Apply one frozen selection to an independently offset data column.
+/// Validate the whole column and window even when no rows are selected.
+pub fn[T : Eq] SelectionPlan::apply(
+  self : SelectionPlan,
+  data : Column[T],
+  data_offset~ : Int32,
+) -> Result[Column[T], InputError] {
+  let n = extent(data)
+  if n < 0 {
+    return Err(BadValues)
+  }
+  if data_offset < 0 || data_offset > n || self.length > n - data_offset {
+    return Err(BadSlice)
+  }
+  let out : Column[T] = { ends: [], values: [], }
+  let mut i = 0
+  let mut kept = 0
+  for span in self.spans {
+    let (lo, hi, fill) = span
+    let mut p = data_offset + lo
+    let end = data_offset + hi
+    while p < end {
+      if !fill {
+        while data.ends[i] <= p {
+          i += 1
+        }
+      }
+      let stop = if fill { end } else { data.ends[i].min(end) }
+      let value = if fill { None } else { data.values[i] }
+      kept += stop - p
+      let k = out.ends.length()
+      if k > 0 && out.values[k - 1] == value {
+        out.ends[k - 1] = kept
+      } else {
+        out.ends.push(kept)
+        out.values.push(value)
+      }
+      p = stop
+    }
+  }
+  Ok(out)
+}

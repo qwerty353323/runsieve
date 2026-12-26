@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "qwerty353323/runsieve/stream"
+
+import {
+  "moonbitlang/core/debug",
+  "qwerty353323/runsieve",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum ChunkError {
+  BadDataChunk
+  BadMaskChunk
+  TooLong
+  LengthMismatch
+  CoreError
+}
+
+type ChunkedFilter
+pub fn ChunkedFilter::finish(Self) -> Result[@runsieve.Column[Int32], ChunkError]
+pub fn ChunkedFilter::new(@runsieve.NullMode) -> Self
+pub fn ChunkedFilter::output_length(Self) -> Int32
+pub fn ChunkedFilter::push_data(Self, @runsieve.Column[Int32]) -> Result[Unit, ChunkError]
+pub fn ChunkedFilter::push_mask(Self, @runsieve.Column[Bool]) -> Result[Unit, ChunkError]
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,89 @@
+"""Test public APIs from the actual module archive, in an empty workspace.
+
+No login, registry publishing, or network is required. Use Python 3.10+, MoonBit
+and Node.js. This tests the development package, not a remote registry install.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, cwd):
+    result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, check=True,
+                            text=True, encoding="utf-8")
+    return result.stdout.strip()
+
+
+def field(key):
+    manifest = (ROOT / "moon.mod").read_text(encoding="utf8")
+    hits = re.findall(rf'^{key}\s*=\s*"([^"]+)"', manifest, flags=re.M)
+    if len(hits) != 1:
+        raise ValueError(f"Expected one {key} field")
+    return hits[0]
+
+
+def unpack(archive, lib):
+    expected = {"README.md", "moon.mod", "GUIDE.md",
+                "checks/make_cases.py", "checks/test_package.py"}
+    if (ROOT / "LICENSE").is_file():
+        expected.add("LICENSE")
+    for directory in (ROOT, ROOT / "example", ROOT / "example/scale", ROOT / "stream"):
+        for pattern in ("*.mbt", "moon.pkg", "pkg.generated.mbti", "README.md"):
+            for file in directory.glob(pattern):
+                if file.name == "arrow_wbtest.mbt":
+                    raise ValueError("Generate optional PyArrow tests in a different copy.")
+                expected.add(file.relative_to(ROOT).as_posix())
+    with ZipFile(archive) as z:
+        names = z.namelist()
+        if len(names) != len(expected) or set(names) != expected:
+            raise ValueError(f"Unexpected archive contents: {set(names) ^ expected}")
+        for path in sorted(expected):
+            data = z.read(path)
+            if data != (ROOT / path).read_bytes():
+                raise ValueError(f"Archive differs from source: {path}")
+            dest = lib / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+    return len(expected)
+
+
+def main():
+    name, version = field("name"), field("version")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", name):
+        raise ValueError("Invalid module name")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("Expected a numeric version")
+    if field("readme") != "README.md":
+        raise ValueError("Missing module README")
+    run("moon", "package", "--frozen", cwd=ROOT)
+    archive = ROOT / "_build" / "publish" / f"{name.replace('/', '-')}-{version}.zip"
+    with TemporaryDirectory(prefix="runsieve-check-") as temp:
+        workspace = Path(temp)
+        lib, app = workspace / "lib", workspace / "app"
+        count = unpack(archive, lib)
+        app.mkdir()
+        (workspace / "moon.work").write_text('members = ["lib", "app"]\n', encoding="utf8")
+        (app / "moon.mod").write_text(
+            'name = "sample/consumer"\nversion = "0.0.1"\n'
+            f'import {{\n  "{name}@{version}",\n}}\n', encoding="utf8")
+        # Copy only caller code, never the library implementation into the caller.
+        for path in ("main.mbt", "moon.pkg"):
+            (app / path).write_bytes((lib / "example/scale" / path).read_bytes())
+        output = run("moon", "run", "app", "--target", "js", "--release",
+                     "--deny-warn", cwd=workspace)
+        expected = [
+            "Drop: input=100000000, kept=80000000, temperature_runs=2, label_runs=3",
+            "EmitNull: input=100000000, kept=90000000, temperature_runs=3, label_runs=5",
+        ]
+        if output.splitlines() != expected:
+            raise ValueError(f"Unexpected consumer output: {output!r}")
+        print(f"OK: {count} archived files; external consumer of {name}@{version}")
+        print(output)
+
+
+if __name__ == "__main__":
+    main()

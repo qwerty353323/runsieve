@@ -1,0 +1,5 @@
+import {
+  "qwerty353323/runsieve",
+}
+
+pkgtype(kind: "executable")
