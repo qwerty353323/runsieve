@@ -36,6 +36,15 @@ type SelectionPlan
 pub fn[T : Eq] SelectionPlan::apply(Self, Column[T], data_offset~ : Int32) -> Result[Column[T], InputError]
 pub fn SelectionPlan::compose(Self, Self) -> Result[Self, InputError]
 pub fn SelectionPlan::output_length(Self) -> Int32
+pub fn SelectionPlan::trace(Self, output_offset~ : Int32, length~ : Int32) -> Result[Array[SourceSpan], InputError]
+
+#derive(Eq)
+pub(all) struct SourceSpan {
+  output_start : Int32
+  source_start : Int32
+  length : Int32
+  forced_null : Bool
+}
 
 // Type aliases
 
