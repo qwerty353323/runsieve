@@ -34,6 +34,7 @@ pub(all) enum NullMode {
 
 type SelectionPlan
 pub fn[T : Eq] SelectionPlan::apply(Self, Column[T], data_offset~ : Int32) -> Result[Column[T], InputError]
+pub fn SelectionPlan::compose(Self, Self) -> Result[Self, InputError]
 pub fn SelectionPlan::output_length(Self) -> Int32
 
 // Type aliases
