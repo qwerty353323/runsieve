@@ -8,6 +8,8 @@ pub enum ChunkError {
   TooLong
   LengthMismatch
   CoreError
+  BadLimit
+  Backpressure
 }
 
 ///|
@@ -88,6 +90,7 @@ struct ChunkedFilter {
   mode : @runsieve.NullMode
   data : Pending[Int32]
   mask : Pending[Bool]
+  max_pending : Int64
   mut data_total : Int64
   mut mask_total : Int64
   mut kept : Int32
@@ -113,8 +116,14 @@ fn[T] chunk_extent(c : @runsieve.Column[T]) -> Int32 {
 ///|
 /// Construct a filter; the condition's null policy cannot change midstream.
 pub fn ChunkedFilter::new(mode : @runsieve.NullMode) -> ChunkedFilter {
+  new_filter(mode, 2147483647L)
+}
+
+///|
+fn new_filter(mode : @runsieve.NullMode, max_pending : Int64) -> ChunkedFilter {
   {
     mode,
+    max_pending,
     data: Pending::new(),
     mask: Pending::new(),
     data_total: 0L,
@@ -166,6 +175,9 @@ pub fn ChunkedFilter::push_data(
   if self.data_total + n.to_int64() > 2147483647L {
     return Err(TooLong)
   }
+  if self.data_total + n.to_int64() - self.mask_total > self.max_pending {
+    return Err(Backpressure)
+  }
   self.data_total += n.to_int64()
   let q = self.mask
   let mut pos = 0
@@ -198,6 +210,9 @@ pub fn ChunkedFilter::push_mask(
   }
   if self.mask_total + n.to_int64() > 2147483647L {
     return Err(TooLong)
+  }
+  if self.mask_total + n.to_int64() - self.data_total > self.max_pending {
+    return Err(Backpressure)
   }
   self.mask_total += n.to_int64()
   let q = self.data

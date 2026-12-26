@@ -18,14 +18,26 @@ pub enum ChunkError {
   TooLong
   LengthMismatch
   CoreError
+  BadLimit
+  Backpressure
 }
 
 type ChunkedFilter
+pub fn ChunkedFilter::bounded(@runsieve.NullMode, max_pending~ : Int32) -> Result[Self, ChunkError]
 pub fn ChunkedFilter::finish(Self) -> Result[@runsieve.Column[Int32], ChunkError]
 pub fn ChunkedFilter::new(@runsieve.NullMode) -> Self
 pub fn ChunkedFilter::output_length(Self) -> Int32
+pub fn ChunkedFilter::progress(Self) -> Progress
 pub fn ChunkedFilter::push_data(Self, @runsieve.Column[Int32]) -> Result[Unit, ChunkError]
 pub fn ChunkedFilter::push_mask(Self, @runsieve.Column[Bool]) -> Result[Unit, ChunkError]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Progress {
+  data_rows : Int64
+  mask_rows : Int64
+  matched_rows : Int64
+  pending_runs : Int32
+}
 
 // Type aliases
 
