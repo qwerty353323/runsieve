@@ -8,7 +8,7 @@
 
 ## 跑起来
 
-安装 MoonBit 和 Node.js 后，从源码运行。已在仓库根目录的读者可跳过前两行。
+本仓库的 CI 使用 `moonc v1.0.0-rc3+59b6157b9` 和 Node.js 24。请安装对应版本的 MoonBit 工具链和 core，用 `moonc -v` 核对编译器版本。已在仓库根目录的读者可跳过前两行。
 
 ```sh
 git clone https://github.com/qwerty353323/runsieve.git
