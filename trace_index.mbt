@@ -9,42 +9,64 @@ pub(all) struct RowLink {
 }
 
 ///|
-/// An opt-in index for repeated provenance lookups. It shares the immutable
-/// plan and stores one cumulative output end per selected span, not per row.
+/// The plan owns the spans. For S spans only the S-1 internal output
+/// boundaries are candidates for storage. No table for unit widths.
 struct TraceIndex {
   plan : SelectionPlan
-  output_ends : Array[Int32]
+  output_ends : FixedArray[Int32]
 }
 
 ///|
-/// Build in O(S) time and O(S) additional space for S selected spans.
-/// No data column or original mask is needed.
+/// In general O(S) time and additional space. If each surviving span
+/// has width one, the output rank of span i is just i, even with holes
+/// in the input. That case needs only O(1) construction and space.
 pub fn SelectionPlan::index(self : SelectionPlan) -> TraceIndex {
-  let output_ends = []
+  let n = self.spans.length()
+  if n <= 1 || n == self.selected {
+    return { plan: self, output_ends: [], }
+  }
+  // The final end is self.selected and is known without a probe.
+  let output_ends = FixedArray::make(n - 1, 0)
   let mut end = 0
-  for s in self.spans {
-    let (lo, hi, _) = s
+  for i in 0..<(n - 1) {
+    let (lo, hi, _) = self.spans[i]
     end += hi - lo
-    output_ends.push(end)
+    output_ends[i] = end
   }
   { plan: self, output_ends, }
 }
 
 ///|
-/// Find the first span whose exclusive end is greater than row. Source
-/// space may have gaps; output space is dense and starts at zero.
-fn TraceIndex::find(self : TraceIndex, row : Int32, by_output~ : Bool) -> Int32 {
-  let mut lo = 0
-  let mut hi = self.output_ends.length()
+/// Precondition: 0 <= row < selected. The matching span must exist,
+/// so the last span is an inclusive upper bound. An end at index i is
+/// at least i+1 and at most i+1 + (selected - n). When all spans are
+/// units, the interval collapses to [row, row] with no table access.
+fn TraceIndex::from_output(self : TraceIndex, row : Int32) -> Int32 {
+  let n = self.plan.spans.length()
+  let mut lo = (row - (self.plan.selected - n)).max(0)
+  let mut hi = row.min(n - 1)
   while lo < hi {
     let mid = lo + ((hi - lo) >> 1)
-    let end = if by_output {
-      self.output_ends[mid]
+    if row < self.output_ends[mid] {
+      hi = mid
     } else {
-      let (_, stop, _) = self.plan.spans[mid]
-      stop
+      lo = mid + 1
     }
-    if row < end {
+  }
+  lo
+}
+
+///|
+/// Source ends are also strictly increasing. A trailing gap can
+/// return n, so here the last span itself is not an upper bound.
+fn TraceIndex::from_source(self : TraceIndex, row : Int32) -> Int32 {
+  let n = self.plan.spans.length()
+  let mut lo = (row - (self.plan.length - n)).max(0)
+  let mut hi = (row + 1).min(n)
+  while lo < hi {
+    let mid = lo + ((hi - lo) >> 1)
+    let (_, stop, _) = self.plan.spans[mid]
+    if row < stop {
       hi = mid
     } else {
       lo = mid + 1
@@ -55,8 +77,8 @@ fn TraceIndex::find(self : TraceIndex, row : Int32, by_output~ : Bool) -> Int32 
 
 ///|
 fn TraceIndex::base(self : TraceIndex, i : Int32) -> Int32 {
-  if i == 0 {
-    0
+  if i == 0 || self.output_ends.length() == 0 {
+    i
   } else {
     self.output_ends[i - 1]
   }
@@ -71,7 +93,7 @@ pub fn TraceIndex::source_for(
   if output_row < 0 || output_row >= self.plan.selected {
     return Err(BadSlice)
   }
-  let i = self.find(output_row, by_output=true)
+  let i = self.from_output(output_row)
   let (lo, _, forced_null) = self.plan.spans[i]
   let source_row = lo + (output_row - self.base(i))
   Ok({ source_row, output_row, forced_null, })
@@ -87,8 +109,8 @@ pub fn TraceIndex::output_for(
   if source_row < 0 || source_row >= self.plan.length {
     return Err(BadSlice)
   }
-  let i = self.find(source_row, by_output=false)
-  if i == self.output_ends.length() {
+  let i = self.from_source(source_row)
+  if i == self.plan.spans.length() {
     return Ok(None)
   }
   let (lo, _, forced_null) = self.plan.spans[i]
@@ -113,6 +135,6 @@ pub fn TraceIndex::trace(
   if length == 0 {
     return Ok([])
   }
-  let first = self.find(output_offset, by_output=true)
+  let first = self.from_output(output_offset)
   Ok(self.plan.trace_from(first, self.base(first), output_offset, length))
 }
