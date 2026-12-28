@@ -83,23 +83,40 @@ pub fn[T : Eq] Column::filter(
   let mut j = 0
   let mut done = 0
   let mut kept = 0
+  if length == 0 {
+    return Ok(out)
+  }
+  while mask.ends[j] <= mask_offset {
+    j += 1
+  }
   while done < length {
-    let a = data_offset + done
-    let b = mask_offset + done
-    while self.ends[i] <= a {
-      i += 1
-    }
-    while mask.ends[j] <= b {
-      j += 1
-    }
-    let width = (self.ends[i] - a).min(mask.ends[j] - b).min(length - done)
     let flag = mask.values[j]
-    if flag == Some(true) || (flag == None && mode == EmitNull) {
-      let value = if flag == None { None } else { self.values[i] }
-      kept += width
-      out.append_until(kept, value)
+    let mut stop = (mask.ends[j] - mask_offset).min(length)
+    j += 1
+    if flag is Some(true) {
+      // A physical split of a true mask must not split a data run.
+      // Otherwise non-reflexive values (e.g. NaN) expose a different
+      // sequence of ends than prepare_runs(...).apply(...).
+      while stop < length && mask.values[j] is Some(true) {
+        stop = (mask.ends[j] - mask_offset).min(length)
+        j += 1
+      }
+      let mut at = data_offset + done
+      let until = data_offset + stop
+      while at < until {
+        while self.ends[i] <= at {
+          i += 1
+        }
+        let next = self.ends[i].min(until)
+        kept += next - at
+        out.append_until(kept, self.values[i])
+        at = next
+      }
+    } else if flag is None && mode == EmitNull {
+      kept += stop - done
+      out.append_until(kept, None)
     }
-    done += width
+    done = stop
   }
   Ok(out)
 }
