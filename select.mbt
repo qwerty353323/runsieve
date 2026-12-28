@@ -156,6 +156,19 @@ fn keep_span(
 }
 
 ///|
+/// A nonempty window covered by one physical run or a single row.
+/// No lookup in a previously emitted span is necessary.
+fn uniform_plan(length : Int32, flag : Bool?, mode : NullMode) -> SelectionPlan {
+  if flag is Some(true) {
+    { length, selected: length, spans: [(0, length, false)], }
+  } else if flag is None && mode == EmitNull {
+    { length, selected: length, spans: [(0, length, true)], }
+  } else {
+    { length, selected: 0, spans: [], }
+  }
+}
+
+///|
 /// Compile a nullable, run-end encoded mask once. The plan owns its spans
 /// and does not retain references to either input array.
 pub fn prepare_runs(
@@ -174,17 +187,50 @@ pub fn prepare_runs(
     length > n - mask_offset {
     return Err(BadSlice)
   }
-  let spans = []
-  let mut done = 0
-  let mut selected = 0
-  for i, end in mask.ends {
-    if done == length {
-      break
+  if length == 0 {
+    return Ok({ length, selected: 0, spans: [], })
+  }
+  let mut i = 0
+  // Validation above covers the full mask, including off-window runs.
+  // Seek in the ordered ends instead of traversing the prefix again.
+  if mask.ends[0] <= mask_offset {
+    let mut right = mask.ends.length() - 1
+    i = 1
+    while i < right {
+      let mid = i + (right - i) / 2
+      if mask.ends[mid] <= mask_offset {
+        i = mid + 1
+      } else {
+        right = mid
+      }
     }
-    if end > mask_offset {
-      let stop = (end - mask_offset).min(length)
-      selected += keep_span(spans, done, stop, mask.values[i], mode)
-      done = stop
+  }
+  if mask.ends[i] - mask_offset >= length {
+    return Ok(uniform_plan(length, mask.values[i], mode))
+  }
+  let spans = []
+  let mut selected = 0
+  let mut done = 0
+  // Emit each kept span once, even if many physical runs share its flag.
+  while done < length {
+    let start = done
+    let flag = mask.values[i]
+    done = (mask.ends[i] - mask_offset).min(length)
+    i += 1
+    if flag is Some(true) {
+      while done < length && mask.values[i] is Some(true) {
+        done = (mask.ends[i] - mask_offset).min(length)
+        i += 1
+      }
+      spans.push((start, done, false))
+      selected += done - start
+    } else if flag is None && mode == EmitNull {
+      while done < length && mask.values[i] is None {
+        done = (mask.ends[i] - mask_offset).min(length)
+        i += 1
+      }
+      spans.push((start, done, true))
+      selected += done - start
     }
   }
   Ok({ length, selected, spans, })
@@ -206,17 +252,38 @@ pub fn prepare_rows(
     length > n - mask_offset {
     return Err(BadSlice)
   }
+  if length == 1 {
+    return Ok(uniform_plan(1, mask[mask_offset], mode))
+  }
   let spans = []
   let mut selected = 0
   let mut i = 0
+  // In Drop mode, both false and null belong to the same rejected gap.
   while i < length {
+    let start = i
     let flag = mask[mask_offset + i]
-    let mut j = i + 1
-    while j < length && mask[mask_offset + j] == flag {
-      j += 1
+    i += 1
+    if flag is Some(true) {
+      while i < length && mask[mask_offset + i] is Some(true) {
+        i += 1
+      }
+      spans.push((start, i, false))
+      selected += i - start
+    } else if mode == Drop {
+      while i < length && !(mask[mask_offset + i] is Some(true)) {
+        i += 1
+      }
+    } else if flag is None {
+      while i < length && mask[mask_offset + i] is None {
+        i += 1
+      }
+      spans.push((start, i, true))
+      selected += i - start
+    } else {
+      while i < length && mask[mask_offset + i] is Some(false) {
+        i += 1
+      }
     }
-    selected += keep_span(spans, i, j, flag, mode)
-    i = j
   }
   Ok({ length, selected, spans, })
 }
