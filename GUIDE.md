@@ -143,7 +143,8 @@ python checks/arrow_ipc.py --input in.arrows --output out.arrows --mode EmitNull
 |5|— / —|— / —|3|
 
 - **建立**：`p.audit().compose(q.audit())` 等价于 `audit_pipeline([p, q])`，后者可按平衡顺序合并更多轮。各轮使用各自的空值模式，后一轮输入长度必须等于前一轮输出长度。空列表、长度不匹配、总轮次超过 Int32 上限均返回 `Err(BadSlice)`。空窗口本身合法。
-- **查询**：`trail.source_page(source_offset=2, length=1)` 或 `trail.output_page(output_offset=1, length=1)`。行号相对各自窗口从 0 起，页内结果不重新编号；轮次从 1 起。每个 `AuditSpan` 在源窗口中连续，由起点和长度表示；删除行没有输出起点，保留行没有删除轮次。越界返回 `BadSlice`，末端允许长度 0。不把原始数据的空值当成筛选事件。
+- **单行直查**：`trail.source_at(source_row=4)` 查询原始行，`trail.output_at(output_row=2)` 反查最终行。成功结果等于相同起点、长度为 1 的分页结果中的唯一一段，不构造分页数组。删除行仍有记录；若此前曾被置空，可同时查到两个轮次。单点必须在窗口内，空窗口没有合法查询点。示例左侧的原始行 4 在第 1 轮被置空，第 2 轮被删除；最终行 2 来自原始行 3，在第 2 轮被置空。
+- **分页**：`trail.source_page(source_offset=2, length=1)` 或 `trail.output_page(output_offset=1, length=1)`。行号相对各自窗口从 0 起，页内结果不重新编号；轮次从 1 起。每个 `AuditSpan` 在源窗口中连续，由起点和长度表示；删除行没有输出起点，保留行没有删除轮次。越界返回 `BadSlice`，末端允许长度 0。不把原始数据的空值当成筛选事件。
 - **统计**：`trail.summary().impacts` 按轮给出删除数、首次置空数、首次置空且最终保留数、删除时已经置空的行数。前两种置空计数归给首次置空轮，删除计数归给执行删除的轮；没有首次置空也没有删除的轮省略。重复置空不另计。这里无法区分同一轮中因假或因 Drop 模式的空条件被删除。
 - **比较**：`a.compare(b)` 要求两个历史面向同一源窗口；库只能检查长度，不能检查数据身份。首次置空或删除的轮次不同即算一行历史差异（轮次按数字比较），`first_change` 是首个差异源行。仅末尾追加不产生新事件的轮次不会制造差异。`changed_survival` 只数去留相反的行；`changed_force_flag` 和 `shifted_survivors` 分别统计两边都保留但最终置空标记不同、输出行号不同的行。这些计数可以重叠。`same_plan` 比较的是稳定行映射和最终强制置空标记，不对比值列或实际执行时间。
 - **投影**：`trail.plan()` 重新归并相邻、同类的保留区间，再用 `apply` 应用到一列或多列。不要先丢掉各轮边界再尝试恢复。记录不含源文件、原值、每次重复置空、身份或签名。

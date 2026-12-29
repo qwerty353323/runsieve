@@ -85,10 +85,12 @@ test "all 3616 histories up to three rows: both parenthesizations and both coord
           summary.output_rows == kept,
         )
         for row in expected {
+          assert_true(t.source_at(source_row=row.source_start) == Ok(row))
           assert_true(
             t.source_page(source_offset=row.source_start, length=1) == Ok([row]),
           )
           if row.output_start is Some(o) {
+            assert_true(t.output_at(output_row=o) == Ok(row))
             assert_true(t.output_page(output_offset=o, length=1) == Ok([row]))
           }
         }

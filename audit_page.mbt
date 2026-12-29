@@ -38,6 +38,66 @@ fn audit_stage(stage : Int32) -> Int32? {
 }
 
 ///|
+/// A kept interval has equal width in both spaces. Translate using
+/// its right endpoints, not the sum of two potentially large starts.
+fn AuditTrail::clip_audit(
+  self : AuditTrail,
+  i : Int32,
+  start : Int32,
+  stop : Int32,
+  by_output : Bool,
+) -> AuditSpan {
+  let p = self.ends[if by_output { self.visible[i] } else { i }]
+  let edge = if by_output { p.output } else { p.source }
+  let tail = edge - start
+  {
+    source_start: p.source - tail,
+    output_start: if p.dropped == 0 {
+      Some(p.output - tail)
+    } else {
+      None
+    },
+    length: stop.min(edge) - start,
+    first_forced_stage: audit_stage(p.forced),
+    dropped_stage: audit_stage(p.dropped),
+  }
+}
+
+///|
+fn AuditTrail::point(
+  self : AuditTrail,
+  row : Int32,
+  by_output : Bool,
+) -> Result[AuditSpan, InputError] {
+  let capacity = if by_output { self.selected } else { self.length }
+  if row < 0 || row >= capacity {
+    return Err(BadSlice)
+  }
+  // Now row + 1 is representable, including the last valid Int32 rank.
+  Ok(self.clip_audit(self.locate(row, by_output), row, row + 1, by_output))
+}
+
+///|
+/// Lookup by original row without constructing a page array. Returns a
+/// length-one span even when that row has subsequently been discarded.
+pub fn AuditTrail::source_at(
+  self : AuditTrail,
+  source_row~ : Int32,
+) -> Result[AuditSpan, InputError] {
+  self.point(source_row, false)
+}
+
+///|
+/// Lookup by final rank. The answer has length one and absolute offsets
+/// within both windows; an empty output has no valid ranks.
+pub fn AuditTrail::output_at(
+  self : AuditTrail,
+  output_row~ : Int32,
+) -> Result[AuditSpan, InputError] {
+  self.point(output_row, true)
+}
+
+///|
 fn AuditTrail::page(
   self : AuditTrail,
   start : Int32,
@@ -56,22 +116,9 @@ fn AuditTrail::page(
   let mut row = start
   let mut i = self.locate(row, by_output)
   while row < stop {
-    let p = self.ends[if by_output { self.visible[i] } else { i }]
-    // A kept interval has equal width in both spaces. Translate using
-    // its right endpoints, not the sum of two potentially large starts.
-    let edge = if by_output { p.output } else { p.source }
-    let tail = edge - row
-    let source_start = p.source - tail
-    let output_start = if p.dropped == 0 { Some(p.output - tail) } else { None }
-    let limit = stop.min(edge)
-    result.push({
-      source_start,
-      output_start,
-      length: limit - row,
-      first_forced_stage: audit_stage(p.forced),
-      dropped_stage: audit_stage(p.dropped),
-    })
-    row = limit
+    let span = self.clip_audit(i, row, stop, by_output)
+    result.push(span)
+    row += span.length
     i += 1
   }
   Ok(result)

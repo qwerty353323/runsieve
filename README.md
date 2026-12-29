@@ -117,7 +117,7 @@ right: source 2 dropped at stage 2
 right: source 4 forced before drop: false
 ```
 
-`source_page` 能查已删除的行，`output_page` 能反查最终位置，`summary` 按轮统计，`compare` 对齐源行比较两份历史，`plan()` 投影回普通筛选计划。只记录**首次**置空和删除，不记录重复置空或原值。先合成再调用 `audit()` 只会得到一轮，不能恢复被丢弃的信息。详见[坐标和复杂度](GUIDE.md#11-筛选历史与差异)。
+查单行用 `source_at(source_row=...)` 或 `output_at(output_row=...)`，返回长度为 1 的 `AuditSpan`，无需创建分页数组。`source_page` 能查已删除的行，`output_page` 能反查最终位置，`summary` 按轮统计，`compare` 对齐源行比较两份历史，`plan()` 投影回普通筛选计划。只记录**首次**置空和删除，不记录重复置空或原值。先合成再调用 `audit()` 只会得到一轮，不能恢复被丢弃的信息。详见[坐标和复杂度](GUIDE.md#11-筛选历史与差异)。
 
 ## 从布尔位图定位被删掉的原始行
 

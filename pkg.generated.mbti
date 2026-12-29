@@ -46,8 +46,10 @@ pub(all) struct AuditSummary {
 type AuditTrail
 pub fn AuditTrail::compare(Self, Self) -> Result[AuditComparison, InputError]
 pub fn AuditTrail::compose(Self, Self) -> Result[Self, InputError]
+pub fn AuditTrail::output_at(Self, output_row~ : Int32) -> Result[AuditSpan, InputError]
 pub fn AuditTrail::output_page(Self, output_offset~ : Int32, length~ : Int32) -> Result[Array[AuditSpan], InputError]
 pub fn AuditTrail::plan(Self) -> SelectionPlan
+pub fn AuditTrail::source_at(Self, source_row~ : Int32) -> Result[AuditSpan, InputError]
 pub fn AuditTrail::source_page(Self, source_offset~ : Int32, length~ : Int32) -> Result[Array[AuditSpan], InputError]
 pub fn AuditTrail::summary(Self) -> AuditSummary
 

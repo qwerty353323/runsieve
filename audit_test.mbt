@@ -195,6 +195,11 @@ test "Int32 limits: source, output, stage index and stage overflow" {
     one[0].first_forced_stage == Some(1073741825),
   )
   assert_true(t.source_page(source_offset=n - 1, length=1).unwrap() == one)
+  assert_true(t.source_at(source_row=n - 1) == Ok(one[0]))
+  assert_true(t.output_at(output_row=1) == Ok(one[0]))
+  assert_true(t.source_at(source_row=n) is Err(BadSlice))
+  assert_true(prefix.output_at(output_row=n) is Err(BadSlice))
+  assert_true(prefix.output_at(output_row=n - 1).unwrap().source_start == n - 1)
   assert_true(
     t.summary().span_count == 2 && t.summary().impacts[0].dropped == n - 2,
   )
@@ -225,4 +230,44 @@ test "changed boundaries alone do not move rows; equal output ends can hide a sh
   let b = left.compare(right).unwrap()
   assert_true(b.shifted_survivors == 2 && b.changed_survival == 2)
   assert_true(b.changed_history == 2 && b.first_change == Some(0))
+}
+
+///|
+test "point queries reject endpoints even when an empty page is legal" {
+  let empty = event_plan([]).audit()
+  assert_true(empty.source_at(source_row=0) is Err(BadSlice))
+  assert_true(empty.output_at(output_row=0) is Err(BadSlice))
+  let a = event_plan([None, Some(true), None, Some(false)])
+  let b = event_plan([Some(false), Some(true), Some(false)])
+  let t = a.audit().compose(b.audit()).unwrap()
+  assert_true(t.source_at(source_row=-1) is Err(BadSlice))
+  assert_true(t.source_at(source_row=4) is Err(BadSlice))
+  assert_true(t.source_page(source_offset=4, length=0) == Ok([]))
+  assert_true(t.output_at(output_row=-1) is Err(BadSlice))
+  assert_true(t.output_at(output_row=1) is Err(BadSlice))
+  assert_true(t.output_page(output_offset=1, length=0) == Ok([]))
+  assert_true(t.source_at(source_row=1) == t.output_at(output_row=0))
+  let lost = t.source_at(source_row=2).unwrap()
+  assert_true(
+    lost.length == 1 && lost.source_start == 2 && lost.output_start == None,
+  )
+  assert_true(
+    lost.first_forced_stage == Some(1) && lost.dropped_stage == Some(2),
+  )
+}
+
+///|
+test "point coordinates stay absolute within a long run on either side of gaps" {
+  let k = Some(true)
+  let d = Some(false)
+  let t = event_plan([d, k, k, k, d, d, None, None, None, d]).audit()
+  for i in 0..<6 {
+    let p = t.output_at(output_row=i).unwrap()
+    let src = if i < 3 { i + 1 } else { i + 3 }
+    assert_true(
+      p.length == 1 && p.output_start == Some(i) && p.source_start == src,
+    )
+    assert_true(t.source_at(source_row=src) == Ok(p))
+    assert_true(p.first_forced_stage == (if i < 3 { None } else { Some(1) }))
+  }
 }
