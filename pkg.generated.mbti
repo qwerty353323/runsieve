@@ -44,6 +44,7 @@ pub(all) struct AuditSummary {
 }
 
 type AuditTrail
+pub fn AuditTrail::changed_sources_by_rule(Self, Self, left~ : Array[String], right~ : Array[String]) -> Result[SelectionPlan, InputError]
 pub fn AuditTrail::compare(Self, Self) -> Result[AuditComparison, InputError]
 pub fn AuditTrail::compare_by_rule(Self, Self, left~ : Array[String], right~ : Array[String]) -> Result[AuditComparison, InputError]
 pub fn AuditTrail::compose(Self, Self) -> Result[Self, InputError]

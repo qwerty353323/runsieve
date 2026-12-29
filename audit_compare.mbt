@@ -24,7 +24,7 @@ pub fn AuditTrail::compare(
   if self.length != other.length {
     return Err(BadSlice)
   }
-  Ok(self.compare_events(other, None))
+  Ok(self.compare_events(other, None, None))
 }
 
 ///|
@@ -40,6 +40,36 @@ pub fn AuditTrail::compare_by_rule(
   other : AuditTrail,
   left~ : Array[String],
   right~ : Array[String],
+) -> Result[AuditComparison, InputError] {
+  self.rule_delta(other, left, right, None)
+}
+
+///|
+/// Select original rows whose first force or drop differs after rule
+/// alignment. The plan applies to any column on the shared input window,
+/// not to a filtered output. Both sides can already have dropped a row.
+/// This plan never forces nulls. ID validation is as in compare_by_rule.
+pub fn AuditTrail::changed_sources_by_rule(
+  self : AuditTrail,
+  other : AuditTrail,
+  left~ : Array[String],
+  right~ : Array[String],
+) -> Result[SelectionPlan, InputError] {
+  let spans = []
+  match self.rule_delta(other, left, right, Some(spans)) {
+    Err(e) => Err(e)
+    Ok(diff) =>
+      Ok({ length: self.length, selected: diff.changed_history, spans, })
+  }
+}
+
+///|
+fn AuditTrail::rule_delta(
+  self : AuditTrail,
+  other : AuditTrail,
+  left : Array[String],
+  right : Array[String],
+  collect : Array[(Int32, Int32, Bool)]?,
 ) -> Result[AuditComparison, InputError] {
   if self.length != other.length ||
     left.length() != self.stages ||
@@ -68,7 +98,7 @@ pub fn AuditTrail::compare_by_rule(
     }
     ids[name] = 0
   }
-  Ok(self.compare_events(other, Some(aligned)))
+  Ok(self.compare_events(other, Some(aligned), collect))
 }
 
 ///|
@@ -87,6 +117,7 @@ fn AuditTrail::compare_events(
   self : AuditTrail,
   other : AuditTrail,
   aligned : Array[Int32]?,
+  collect : Array[(Int32, Int32, Bool)]?,
 ) -> AuditComparison {
   let mut i = 0
   let mut j = 0
@@ -112,6 +143,11 @@ fn AuditTrail::compare_events(
         first_change = Some(row)
       }
       changed_history += width
+      // The review window is the original source. Merge across event
+      // boundaries, but never across a gap of unchanged source rows.
+      if collect is Some(spans) {
+        ignore(keep_span(spans, row, stop, Some(true), Drop))
+      }
     }
     if (a.dropped == 0) != (b.dropped == 0) {
       changed_survival += width

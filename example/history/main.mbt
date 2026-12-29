@@ -45,6 +45,19 @@ fn main {
   println(
     "changed by rule: \{named.changed_history}; first source: \{named.first_change.unwrap()}",
   )
+  // Both pipelines have already removed these rows. Read from the input.
+  let review = left
+    .changed_sources_by_rule(right, left=["sensor", "range"], right=[
+      "range", "sensor",
+    ])
+    .unwrap()
+  let parts = review
+    .trace(output_offset=0, length=review.output_length())
+    .unwrap()
+  let values = review.apply(raw, data_offset=0).unwrap().values
+  println(
+    "review original rows \{parts[0].source_start} and \{parts[1].source_start}: \{values[0].unwrap()}, \{values[1].unwrap()}",
+  )
   for i, trail in [left, right] {
     let a = trail.output_page(output_offset=1, length=1).unwrap()[0]
     let b = trail.source_page(source_offset=2, length=1).unwrap()[0]
