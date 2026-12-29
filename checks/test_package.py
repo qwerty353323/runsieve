@@ -98,6 +98,7 @@ def main():
             "history": [
                 "same output: true; same fused plan: true",
                 "changed histories: 4; first source: 1",
+                "changed by rule: 2; first source: 2",
                 "left: output 1 first forced at stage 1",
                 "left: source 2 dropped at stage 1",
                 "left: source 4 forced before drop: true",

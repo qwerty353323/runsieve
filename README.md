@@ -109,6 +109,7 @@ review OK: first=5 final=4 runs=3
 ```text
 same output: true; same fused plan: true
 changed histories: 4; first source: 1
+changed by rule: 2; first source: 2
 left: output 1 first forced at stage 1
 left: source 2 dropped at stage 1
 left: source 4 forced before drop: true
@@ -116,6 +117,8 @@ right: output 1 first forced at stage 2
 right: source 2 dropped at stage 2
 right: source 4 forced before drop: false
 ```
+
+**第 1 行真的换了规则吗？** 左边先做 `sensor`，右边先做 `range`。按轮次比较，源行 1、2、3、4 都变了。按同一套规则 ID 对齐后，差异只剩两行：源行 2 左侧直接删除、右侧先置空再删除；源行 4 正好相反。源行 1 和 3 虽然轮次变了，首次置空的规则却没变。用 `left.compare_by_rule(right, left=["sensor", "range"], right=["range", "sensor"])` 比较，ID 须与每边实际执行顺序对应。它们由调用者提供，不从数据或计划猜测。
 
 查单行用 `source_at(source_row=...)` 或 `output_at(output_row=...)`，返回长度为 1 的 `AuditSpan`，无需创建分页数组。`source_page` 能查已删除的行，`output_page` 能反查最终位置，`summary` 按轮统计，`compare` 对齐源行比较两份历史，`plan()` 投影回普通筛选计划。只记录**首次**置空和删除，不记录重复置空或原值。先合成再调用 `audit()` 只会得到一轮，不能恢复被丢弃的信息。详见[坐标和复杂度](GUIDE.md#11-筛选历史与差异)。
 

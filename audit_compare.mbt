@@ -1,7 +1,8 @@
 ///|
 /// Compare positions in the same original window, not data values.
-/// changed_history counts a different first-force or drop stage, once
+/// changed_history counts a different first-force or drop event, once
 /// per row. shifted_survivors can change due to deletion elsewhere.
+/// Events match by stage position in compare and by ID in compare_by_rule.
 /// These counts can overlap. first_change is in source coordinates.
 #derive(Eq)
 pub(all) struct AuditComparison {
@@ -14,10 +15,8 @@ pub(all) struct AuditComparison {
 }
 
 ///|
-/// Compare two pipelines with a common input length in one linear pass.
-/// Stage numbers are literal. Extra stages without an observable event
-/// do not by themselves count as a difference. changed_force_flag only
-/// counts shared survivors whose final forced-null flags disagree.
+/// Compare by stage position. Inserting a stage before an event changes
+/// its position even when exactly the same rule caused the event.
 pub fn AuditTrail::compare(
   self : AuditTrail,
   other : AuditTrail,
@@ -25,6 +24,70 @@ pub fn AuditTrail::compare(
   if self.length != other.length {
     return Err(BadSlice)
   }
+  Ok(self.compare_events(other, None))
+}
+
+///|
+/// Compare the first forced-null and drop events by rule ID rather
+/// than position. Supply one ID per stage on each side, in execution
+/// order, including stages with no events. The two pipelines can use
+/// different rules and have different stage counts. IDs are compared
+/// as exact strings; callers are responsible for their meanings.
+/// BadSlice: different source lengths or a list of the wrong length.
+/// BadValues: an empty ID or a duplicate ID within either list.
+pub fn AuditTrail::compare_by_rule(
+  self : AuditTrail,
+  other : AuditTrail,
+  left~ : Array[String],
+  right~ : Array[String],
+) -> Result[AuditComparison, InputError] {
+  if self.length != other.length ||
+    left.length() != self.stages ||
+    right.length() != other.stages {
+    return Err(BadSlice)
+  }
+  // Resolve strings once per stage, never once per span. Left stages
+  // are positive, so zero can mark an ID already consumed on the right.
+  let ids : Map[String, Int32] = Map([])
+  for i, name in left {
+    if name == "" || ids.contains(name) {
+      return Err(BadValues)
+    }
+    ids[name] = i + 1
+  }
+  let aligned : Array[Int32] = []
+  for name in right {
+    if name == "" {
+      return Err(BadValues)
+    }
+    match ids.get(name) {
+      Some(0) => return Err(BadValues)
+      Some(stage) => aligned.push(stage)
+      // A right-only event matches neither a left event nor "no event".
+      None => aligned.push(-1)
+    }
+    ids[name] = 0
+  }
+  Ok(self.compare_events(other, Some(aligned)))
+}
+
+///|
+fn left_stage(stage : Int32, aligned : Array[Int32]) -> Int32 {
+  if stage == 0 {
+    0
+  } else {
+    aligned[stage - 1]
+  }
+}
+
+///|
+// Both public comparisons use the same source intervals. Changing
+// rule names cannot affect survival, force flags or output positions.
+fn AuditTrail::compare_events(
+  self : AuditTrail,
+  other : AuditTrail,
+  aligned : Array[Int32]?,
+) -> AuditComparison {
   let mut i = 0
   let mut j = 0
   let mut row = 0
@@ -38,7 +101,13 @@ pub fn AuditTrail::compare(
     let b = other.ends[j]
     let stop = a.source.min(b.source)
     let width = stop - row
-    if a.forced != b.forced || a.dropped != b.dropped {
+    let changed = match aligned {
+      None => a.forced != b.forced || a.dropped != b.dropped
+      Some(ids) =>
+        a.forced != left_stage(b.forced, ids) ||
+        a.dropped != left_stage(b.dropped, ids)
+    }
+    if changed {
       if first_change is None {
         first_change = Some(row)
       }
@@ -63,12 +132,12 @@ pub fn AuditTrail::compare(
       j += 1
     }
   }
-  Ok({
+  {
     same_plan: changed_survival == 0 && changed_force_flag == 0,
     changed_history,
     changed_survival,
     changed_force_flag,
     shifted_survivors,
     first_change,
-  })
+  }
 }

@@ -38,6 +38,13 @@ fn main {
   println(
     "changed histories: \{diff.changed_history}; first source: \{diff.first_change.unwrap()}",
   )
+  // The two pipelines run the sensor and range checks in opposite order.
+  let named = left
+    .compare_by_rule(right, left=["sensor", "range"], right=["range", "sensor"])
+    .unwrap()
+  println(
+    "changed by rule: \{named.changed_history}; first source: \{named.first_change.unwrap()}",
+  )
   for i, trail in [left, right] {
     let a = trail.output_page(output_offset=1, length=1).unwrap()[0]
     let b = trail.source_page(source_offset=2, length=1).unwrap()[0]
