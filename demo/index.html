@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="color-scheme" content="light">
+<title>RunSieve · 筛选路径对照</title>
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect x="1" y="3" width="32" height="28" rx="8" fill="#17364d"/>
+        <path d="M8 10H16M21 10H26M8 17H13M18 17H26M8 24H22" stroke="#6fe4cc" stroke-width="3.6" stroke-linecap="round"/>
+        <path d="M8 17H13M21 10H26" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+      </svg>
+      RunSieve
+    </div>
+    <span class="local">MoonBit <i></i> 本地计算</span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div>
+      <h1>筛选路径对照</h1>
+      <p>同一批数据过两道筛选。结果相同，删行和置空的时机也一样吗？</p>
+    </div>
+    <label class="size">逻辑行数
+      <select id="scale">
+        <option value="1">6 行</option><option value="1000000">600 万行</option>
+        <option value="100000000">6 亿行</option><option value="357913941">2,147,483,646 行</option>
+      </select>
+    </label>
+  </div>
+  <nav aria-label="对照样例">
+    <button data-case="0" aria-pressed="true">同结果，不同路径</button>
+    <button data-case="1" aria-pressed="false">删行引起错位</button>
+    <button data-case="2" aria-pressed="false">置空后再删除</button>
+    <button data-case="3" aria-pressed="false">完全相同</button>
+    <button id="reset">重置样例</button>
+  </nav>
+  <section class="verdict" aria-live="polite">
+    <div><span id="label">筛选结果</span><h2 id="headline">正在加载本地筛选引擎…</h2><p id="detail"></p></div>
+    <div class="counts">
+      <div><span>历史不同的源行</span><strong id="changed">—</strong></div>
+      <div><span>去留不同的源行</span><strong id="survival">—</strong></div>
+      <div><span>位置改变的保留行</span><strong id="shifted">—</strong></div>
+    </div>
+  </section>
+  <div class="caption">
+    <p>点格子切换 <b class="K">保留</b> → <b class="N">置空</b> → <b class="D">删除</b>。斜线表示没进入第二轮。</p>
+    <span id="unit"></span>
+  </div>
+  <div id="lanes"></div>
+  <section class="probe" aria-labelledby="probe-title">
+    <div class="probe-head">
+      <h2 id="probe-title">逐行追查</h2>
+      <form id="search" novalidate>
+        <select id="axis" aria-label="按什么查"><option value="source">按源行</option><option value="output">按输出行</option></select>
+        <input id="row" type="text" inputmode="numeric" maxlength="32" value="1" aria-label="行号，从 0 开始" aria-describedby="hint">
+        <button class="primary" type="submit">查找</button>
+        <button id="first" type="button">首个差异</button>
+      </form>
+    </div>
+    <p id="hint"></p>
+    <div id="path" role="status"></div>
+  </section>
+  <details>
+    <summary>怎样读这组数据？</summary>
+    <p>一列是一整块等长的源行，编号 0 到 5。第二轮按原块对齐显示，计算时只接收上一轮留下的块。放大数据量时，只放大段的长度，不逐行创建数据。</p>
+    <p>按块点选可以回查该块的第一行。历史指首次被强制置空的轮次和删除轮次。某一行后来被删，早先的置空仍记入历史。仅仅再次置空不会改变首次置空轮次。这里比较筛选计划，不读取原数据，也不能判定原值是否缺失。</p>
+    <p>“去留不同”只数一边删除、另一边保留的行。“位置改变”只比较两边都保留的行。三个计数可能重叠，不能相加。输出块上的编号指原块，颜色和文字标出首次置空轮次。</p>
+  </details>
+  <footer>RunSieve · 合成样例<span>离线运行，不上传输入</span></footer>
+  <noscript>请启用 JavaScript 后离线打开。</noscript>
+</main>
+<script type="module">/*__APP__*/</script>
+</body>
+</html>

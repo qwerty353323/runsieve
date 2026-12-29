@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/json",
+  "qwerty353323/runsieve",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

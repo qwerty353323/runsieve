@@ -4,7 +4,15 @@
 
 [Mooncakes 0.0.1](https://mooncakes.io/docs/qwerty353323/runsieve@0.0.1) · [对应源码](https://github.com/qwerty353323/runsieve/tree/43cc51c2d07d232a4175b86f9dcb18b914a3f683) · [从六个样本到一亿个逻辑位置](GUIDE.md) · [分块输入](stream/README.md) · [MIT](LICENSE)
 
-**选择版本**：段筛选、计划复用与组合、来源区间和分批输入，使用已发布的 `qwerty353323/runsieve@0.0.1` 即可。要直接读取布尔位图、按行号双向查询或试用 Arrow IPC 示例，请使用本仓库源码（0.0.2 开发版）。
+**选择版本**：段筛选、计划复用与组合、来源区间和分批输入，使用已发布的 `qwerty353323/runsieve@0.0.1` 即可。要直接读取布尔位图、按行号双向查询、比较筛选历史或试用 Arrow IPC 示例，请使用本仓库源码（0.0.2 开发版）。
+
+## 不装工具链，直接比较两条路径
+
+打开 [Actions](https://github.com/qwerty353323/runsieve/actions/workflows/ci.yml) 最近一次成功的 `main` 构建，登录 GitHub 后下载 **RunSieve-offline**（保留 30 天），解压后双击 `index.html`。也可以在本仓库用 `moon build --target js --release` 和 `node demo/build.mjs` 生成 `_build/demo/index.html`。
+
+- 先看「同结果，不同路径」：两边输出行 1 都是空值，一边第一轮被置空，另一边第二轮才被置空。
+- 点「删行引起错位」再查源行 1：即便这一行本身的处理没变，它在输出中的位置也可能改变。
+- 点格子改条件，或把 6 个块放大到 2,147,483,646 **逻辑行**。只改变段长，不生成几十亿条记录；这是压缩边界演示，不是吞吐量测试。计算来自本地编译的 MoonBit 库，页面不依赖 CDN。
 
 ## 跑起来
 
@@ -92,7 +100,24 @@ review OK: first=5 final=4 runs=3
 | A:103 / B:6 | 分别在初筛、复核时被删除 | 同左 |
 | B:8 | 输出 4，原读数和两轮标记均缺失 | 同左 |
 
-[查看 `audit` 示例](example/review/main.mbt)。原文件行号从 1 开始，输出位置从 0 开始。示例用第一轮的输出位置查询第二轮，再用组合索引反查原行。单看组合结果的 `forced_null` 无法分清是哪一轮置空；要分别保留两轮索引和原始空值信息。此处只演示内存中的查询，不是持久化回执或真实性证明。
+[查看 `audit` 示例](example/review/main.mbt)。原文件行号从 1 开始，输出位置从 0 开始。示例用第一轮的输出位置查询第二轮，再用组合索引反查原行。单看组合结果的 `forced_null` 无法分清是哪一轮置空；这个例子分别保留两轮索引和原始空值信息。此处只演示内存中的查询，不是持久化回执或真实性证明。
+
+### 不保留每一轮索引，也能追查删除和首次置空吗？
+
+开发版可用 `audit_pipeline([p, q, …])` 把各轮计划编译为一份分段历史。运行 `moon run example/history --target js` 复现[两条链](example/history/main.mbt)：
+
+```text
+same output: true; same fused plan: true
+changed histories: 4; first source: 1
+left: output 1 first forced at stage 1
+left: source 2 dropped at stage 1
+left: source 4 forced before drop: true
+right: output 1 first forced at stage 2
+right: source 2 dropped at stage 2
+right: source 4 forced before drop: false
+```
+
+`source_page` 能查已删除的行，`output_page` 能反查最终位置，`summary` 按轮统计，`compare` 对齐源行比较两份历史，`plan()` 投影回普通筛选计划。只记录**首次**置空和删除，不记录重复置空或原值。先合成再调用 `audit()` 只会得到一轮，不能恢复被丢弃的信息。详见[坐标和复杂度](GUIDE.md#11-筛选历史与差异)。
 
 ## 从布尔位图定位被删掉的原始行
 
@@ -122,6 +147,6 @@ source=2 -> dropped; source=5 -> output=3
 
 ## 验证范围
 
-基础用例、短窗口逐行对照、非法范围、极长单段、跨列复用与输入隔离见测试文件。安装 PyArrow 后，还可以运行 `python checks/check_arrow.py`。它在临时目录运行原有单列对照和两轮筛选对照，覆盖分批输入、输出归并、组合计划及源位置，不会向当前仓库写入测试数据。使用 `--target all` 需要本机同时具备 JS 和 Wasm-GC 运行环境。测试范围见[验证说明](GUIDE.md)。
+[三轮穷举](audit_history_test.mbt)覆盖最多三行的 3,616 种历史；[边界用例](audit_test.mbt)覆盖空窗口、位图、位置变化与 Int32 上限。离线演示构建另用按块解释器核对 1,944 次查询。基础用例、短窗口逐行对照、非法范围、极长单段、跨列复用与输入隔离见测试文件。安装 PyArrow 后，还可以运行 `python checks/check_arrow.py`。它在临时目录运行原有单列对照和两轮筛选对照，覆盖分批输入、输出归并、组合计划及源位置，不会向当前仓库写入测试数据。使用 `--target all` 需要本机同时具备 JS 和 Wasm-GC 运行环境。测试范围见[验证说明](GUIDE.md)。
 
 参考 [Arrow REE 布局](https://arrow.apache.org/docs/format/Columnar.html#run-end-encoded-layout) 与 [PyArrow 过滤语义](https://arrow.apache.org/docs/python/generated/pyarrow.compute.filter.html)。核心库不依赖 Python；可选示例由 PyArrow 负责 IPC 读写，不能当作通用 Arrow 解析器或零拷贝接口。

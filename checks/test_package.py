@@ -29,12 +29,14 @@ def field(key):
 def unpack(archive, lib):
     expected = {"README.md", "moon.mod", "GUIDE.md",
                 "checks/make_cases.py", "checks/check_arrow.py",
-                "checks/arrow_ipc.py", "checks/test_package.py"}
+                "checks/arrow_ipc.py", "checks/test_package.py",
+                "demo/index.html", "demo/app.mjs", "demo/style.css", "demo/build.mjs"}
     if (ROOT / "LICENSE").is_file():
         expected.add("LICENSE")
     for directory in (ROOT, ROOT / "example", ROOT / "example/scale",
                       ROOT / "example/review", ROOT / "example/packed",
-                      ROOT / "example/arrow", ROOT / "stream"):
+                      ROOT / "example/history", ROOT / "example/arrow",
+                      ROOT / "demo", ROOT / "stream"):
         for pattern in ("*.mbt", "moon.pkg", "pkg.generated.mbti", "README.md"):
             for file in directory.glob(pattern):
                 if file.name == "arrow_wbtest.mbt":
@@ -92,6 +94,16 @@ def main():
                 "both: B:6 -> reviewed out",
                 "both: B:7 -> out=3 [value]",
                 "both: B:8 -> out=4 [raw+quality+review]",
+            ],
+            "history": [
+                "same output: true; same fused plan: true",
+                "changed histories: 4; first source: 1",
+                "left: output 1 first forced at stage 1",
+                "left: source 2 dropped at stage 1",
+                "left: source 4 forced before drop: true",
+                "right: output 1 first forced at stage 2",
+                "right: source 2 dropped at stage 2",
+                "right: source 4 forced before drop: false",
             ],
             "packed": [
                 "bitmap: 7 source rows -> 5 outputs -> 4 after review",

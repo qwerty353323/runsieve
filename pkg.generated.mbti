@@ -2,6 +2,8 @@
 package "qwerty353323/runsieve"
 
 // Values
+pub fn audit_pipeline(Array[SelectionPlan]) -> Result[AuditTrail, InputError]
+
 pub fn prepare_bitmap(Bytes, validity~ : Bytes?, bit_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[SelectionPlan, InputError]
 
 pub fn prepare_rows(Array[Bool?], mask_offset~ : Int32, length~ : Int32, mode~ : NullMode) -> Result[SelectionPlan, InputError]
@@ -13,6 +15,42 @@ pub fn select_runs(Column[Int32], Column[Bool], data_offset~ : Int32, mask_offse
 // Errors
 
 // Types and methods
+#derive(Eq)
+pub(all) struct AuditComparison {
+  same_plan : Bool
+  changed_history : Int32
+  changed_survival : Int32
+  changed_force_flag : Int32
+  shifted_survivors : Int32
+  first_change : Int32?
+}
+
+#derive(Eq)
+pub(all) struct AuditSpan {
+  source_start : Int32
+  output_start : Int32?
+  length : Int32
+  first_forced_stage : Int32?
+  dropped_stage : Int32?
+}
+
+#derive(Eq)
+pub(all) struct AuditSummary {
+  input_rows : Int32
+  output_rows : Int32
+  stage_count : Int32
+  span_count : Int32
+  impacts : Array[StageImpact]
+}
+
+type AuditTrail
+pub fn AuditTrail::compare(Self, Self) -> Result[AuditComparison, InputError]
+pub fn AuditTrail::compose(Self, Self) -> Result[Self, InputError]
+pub fn AuditTrail::output_page(Self, output_offset~ : Int32, length~ : Int32) -> Result[Array[AuditSpan], InputError]
+pub fn AuditTrail::plan(Self) -> SelectionPlan
+pub fn AuditTrail::source_page(Self, source_offset~ : Int32, length~ : Int32) -> Result[Array[AuditSpan], InputError]
+pub fn AuditTrail::summary(Self) -> AuditSummary
+
 pub(all) struct Column[T] {
   ends : Array[Int32]
   values : Array[T?]
@@ -44,6 +82,7 @@ pub(all) struct RowLink {
 
 type SelectionPlan
 pub fn[T : Eq] SelectionPlan::apply(Self, Column[T], data_offset~ : Int32) -> Result[Column[T], InputError]
+pub fn SelectionPlan::audit(Self) -> AuditTrail
 pub fn SelectionPlan::compose(Self, Self) -> Result[Self, InputError]
 pub fn SelectionPlan::index(Self) -> TraceIndex
 pub fn SelectionPlan::output_length(Self) -> Int32
@@ -55,6 +94,15 @@ pub(all) struct SourceSpan {
   source_start : Int32
   length : Int32
   forced_null : Bool
+}
+
+#derive(Eq)
+pub(all) struct StageImpact {
+  stage : Int32
+  dropped : Int32
+  first_forced : Int32
+  forced_survivors : Int32
+  dropped_after_force : Int32
 }
 
 type TraceIndex
